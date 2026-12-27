@@ -9,11 +9,13 @@ final class AccountingEvent
 {
     public const ORDER_PLACED = 'order_placed';
     public const ORDER_STATUS_CHANGED = 'order_status_changed';
+    public const PAYMENT = 'payment';
+    public const PAYMENT_CANCELLED = 'payment_cancelled';
     public const REFUND = 'refund';
 
     /**
      * @param string $type one of the constants above
-     * @param array<string, mixed> $data order_placed: []; order_status_changed: from, to; refund: payment_id, amount, currency, source
+     * @param array<string, mixed> $data order_placed: []; order_status_changed: from, to; payment: payment_id, amount, currency, gateway, reference; payment_cancelled: the same; refund: payment_id, amount, currency, source
      */
     public function __construct(
         public readonly string $type,

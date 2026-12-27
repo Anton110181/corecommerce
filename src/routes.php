@@ -123,6 +123,8 @@ RouteLoader::group(['prefix' => '/admin', 'middleware' => ['admin']], function (
     RouteLoader::post('/orders/{id}', 'App\Admin\Controllers\OrdersController@update');
     RouteLoader::post('/orders/{id}/delete', 'App\Admin\Controllers\OrdersController@destroy');
     RouteLoader::post('/orders/{id}/payments/{payment}/refund', 'App\Admin\Controllers\OrdersController@refundPayment');
+    RouteLoader::post('/orders/{id}/payments/mark', 'App\Admin\Controllers\OrdersController@markPaid');
+    RouteLoader::post('/orders/{id}/payments/{payment}/unmark', 'App\Admin\Controllers\OrdersController@unmarkPaid');
     RouteLoader::post('/orders/{id}/shipments/{shipment}/retry', 'App\Admin\Controllers\OrdersController@retryShipment');
     RouteLoader::post('/orders/{id}/shipments/{shipment}/sync', 'App\Admin\Controllers\OrdersController@syncShipment');
     RouteLoader::get('/orders/{id}/shipments/{shipment}/label', 'App\Admin\Controllers\OrdersController@label');
@@ -139,6 +141,8 @@ RouteLoader::group(['prefix' => '/admin', 'middleware' => ['admin']], function (
     RouteLoader::get('/stock', 'App\Admin\Controllers\StockController@index');
     RouteLoader::post('/stock/adjust', 'App\Admin\Controllers\StockController@adjust');
     RouteLoader::get('/stock/movements', 'App\Admin\Controllers\StockController@movements');
+    RouteLoader::post('/stock/movements/retention', 'App\Admin\Controllers\StockController@saveRetention');
+    RouteLoader::post('/stock/movements/prune', 'App\Admin\Controllers\StockController@prune');
     RouteLoader::post('/stock/transfer', 'App\Admin\Controllers\StockController@transfer');
     RouteLoader::get('/stock/locations', 'App\Admin\Controllers\StockLocationController@index');
     RouteLoader::post('/stock/locations', 'App\Admin\Controllers\StockLocationController@store');
@@ -227,6 +231,13 @@ RouteLoader::group(['prefix' => '/admin', 'middleware' => ['admin']], function (
 
     RouteLoader::get('/analytics', 'App\Admin\Controllers\AnalyticsController@index');
     RouteLoader::get('/analytics/export/{section}', 'App\Admin\Controllers\AnalyticsController@export');
+
+    RouteLoader::get('/profit', 'App\Admin\Controllers\ProfitController@index');
+    RouteLoader::get('/profit/export/{section}', 'App\Admin\Controllers\ProfitController@export');
+    RouteLoader::post('/profit/rate', 'App\Admin\Controllers\ProfitController@rate');
+    RouteLoader::get('/profit/expenses', 'App\Admin\Controllers\ExpensesController@index');
+    RouteLoader::post('/profit/expenses', 'App\Admin\Controllers\ExpensesController@store');
+    RouteLoader::post('/profit/expenses/{id}/delete', 'App\Admin\Controllers\ExpensesController@destroy');
 
     RouteLoader::get('/system', 'App\Admin\Controllers\SystemController@index');
     RouteLoader::get('/system/logs', 'App\Admin\Controllers\SystemMonitorController@logs');

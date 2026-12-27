@@ -188,6 +188,13 @@
                 }
                 return;
             }
+            var m = e.target.closest ? e.target.closest('[data-payment-mark]') : null;
+            if (m) {
+                if (window.confirm(m.getAttribute('data-confirm') || '')) {
+                    post(m.getAttribute('data-payment-mark'), m, function (res) { if (res.ok) { open(form.action); } else { fail(res.message || text(modal, 'error')); } });
+                }
+                return;
+            }
             var d = e.target.closest ? e.target.closest('[data-order-delete]') : null;
             if (d && window.confirm(text(modal, 'confirm-delete'))) {
                 post(d.getAttribute('data-order-delete'), d, function (res) { if (res.ok) { location.href = res.redirect || '/admin/orders'; } else { fail(res.message || text(modal, 'error')); } });

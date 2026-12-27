@@ -1,0 +1,224 @@
+{% extends 'admin/layout.twig' %}
+{% import '_icons.twig' as icons %}
+
+{# The change against the previous period; "good" tells which direction is good news. #}
+{% macro delta(d, good, new_label) %}
+<p class="mt-1 text-xs {{ d.direction == 'flat' ? 'text-slate-500' : (d.direction == good ? 'text-emerald-700' : 'text-rose-700') }}">
+    {% if d.percent is null %}{{ d.direction == 'flat' ? '—' : (d.direction == 'up' ? '▲ ' : '▼ ') ~ new_label }}{% else %}{{ d.direction == 'up' ? '▲' : (d.direction == 'down' ? '▼' : '=') }} {{ d.percent > 0 ? '+' : '' }}{{ d.percent|number_format(1, '.', '') }}%{% endif %}
+</p>
+{% endmacro %}
+
+{% block title %}{{ translator.trans('admin_menu_profit') }}{% endblock %}
+
+{% block content %}
+{% import _self as m %}
+{% import '_price.twig' as p %}
+{% set cur = report.currency %}
+{% set input = 'block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500' %}
+{% set link = 'inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-blue-500' %}
+
+<div class="mb-6 flex flex-wrap items-end justify-between gap-3">
+    <h1 class="text-2xl sm:text-3xl font-bold text-slate-900">{{ translator.trans('admin_menu_profit') }}</h1>
+    <div class="flex flex-wrap gap-2">
+        <a href="/admin/profit/expenses?{{ query }}" class="{{ link }}">{{ translator.trans('expense_title') }}</a>
+        <a href="/admin/profit/export/periods?{{ query }}" class="{{ link }}">{{ translator.trans('profit_export') }}</a>
+    </div>
+</div>
+
+<form method="GET" action="/admin/profit" class="mb-6 rounded-lg border border-slate-200 bg-white p-4 shadow-sm" data-profit-form>
+    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-12 lg:items-end">
+        <div class="lg:col-span-3">
+            <label for="pr-range" class="mb-1 block text-sm font-medium text-slate-700">{{ translator.trans('analytics_period') }}</label>
+            <select id="pr-range" name="range" data-range class="{{ input }}">
+                {% for r in ranges %}<option value="{{ r.key }}"{% if period.range == r.key %} selected{% endif %}>{{ r.label }}</option>{% endfor %}
+            </select>
+        </div>
+        <div class="grid grid-cols-2 gap-3 sm:col-span-2 lg:col-span-4{% if period.range != 'custom' %} hidden{% endif %}" data-custom>
+            <div>
+                <label for="pr-from" class="mb-1 block text-sm font-medium text-slate-700">{{ translator.trans('analytics_from') }}</label>
+                <input id="pr-from" type="date" name="from" value="{{ period.from.format('Y-m-d') }}" max="{{ today.format('Y-m-d') }}" class="{{ input }}">
+            </div>
+            <div>
+                <label for="pr-to" class="mb-1 block text-sm font-medium text-slate-700">{{ translator.trans('analytics_to') }}</label>
+                <input id="pr-to" type="date" name="to" value="{{ period.to.format('Y-m-d') }}" max="{{ today.format('Y-m-d') }}" class="{{ input }}">
+            </div>
+        </div>
+        <div class="lg:col-span-1">
+            <button type="submit" class="inline-flex w-full items-center justify-center rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2">{{ translator.trans('analytics_apply') }}</button>
+        </div>
+    </div>
+    <p class="mt-3 text-xs text-slate-500">
+        {{ translator.trans('analytics_showing', {from: locale.formatDate(period.from), to: locale.formatDate(period.to), days: period.days}) }}
+        · {{ translator.trans('analytics_vs', {from: locale.formatDate(previous_period.from), to: locale.formatDate(previous_period.to)}) }}
+    </p>
+</form>
+
+{% if period.notice %}<p class="mb-4 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800" role="status">{{ translator.trans(period.notice, {days: max_days}) }}</p>{% endif %}
+{% if totals.revenueWithoutCost != 0 %}<p class="mb-4 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800" role="status">{{ translator.trans('profit_without_cost_notice', {amount: currency.format(totals.revenueWithoutCost / 100, cur)}) }}</p>{% endif %}
+{% for code, count in report.unconvertedExpenses %}<p class="mb-4 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800" role="status">{{ translator.trans('expense_unconverted_notice', {count: count, currency: code}) }}</p>{% endfor %}
+{% for code, count in report.unconverted %}<p class="mb-4 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800" role="status">{{ translator.trans('profit_unconverted_notice', {count: count, currency: code}) }}</p>{% endfor %}
+
+<section class="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="{{ translator.trans('admin_summary') }}">
+    {% set tiles = [
+        {key: 'net_revenue', value: totals.netRevenue, good: 'up', icon: 'analytics', box: 'bg-violet-100 text-violet-700'},
+        {key: 'cogs', value: totals.cogs, good: 'down', icon: 'stock', box: 'bg-sky-100 text-sky-700'},
+        {key: 'gross_profit', value: totals.grossProfit, good: 'up', icon: 'profit', box: 'bg-emerald-100 text-emerald-700'},
+        {key: 'net_profit', value: totals.netProfit, good: 'up', icon: 'check', box: 'bg-amber-100 text-amber-700'}
+    ] %}
+    {% for tile in tiles %}
+    <div class="flex min-w-0 items-center gap-4 rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
+        <div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg {{ tile.box }}">{{ icons.icon(tile.icon, 'w-6 h-6') }}</div>
+        <div class="min-w-0">
+            <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">{{ translator.trans('profit_' ~ tile.key) }}</p>
+            <p class="truncate text-2xl font-bold {{ tile.value < 0 ? 'text-rose-700' : 'text-slate-900' }}">{{ p.money(tile.value / 100, cur) }}</p>
+            {% if tile.key == 'gross_profit' and totals.margin is not null %}<p class="text-xs text-slate-500">{{ translator.trans('profit_col_margin') }}: {{ totals.margin|number_format(1, '.', '') }}%</p>{% endif %}
+            {{ m.delta(deltas[tile.key], tile.good, translator.trans('analytics_new')) }}
+        </div>
+    </div>
+    {% endfor %}
+</section>
+
+{% set n = periods|length %}
+{% set every = (n / 8)|round(0, 'ceil') %}
+<section class="mb-6 rounded-lg border border-slate-200 bg-white shadow-sm" aria-labelledby="pr-chart-title">
+    <div class="px-5 py-4 border-b border-slate-200"><h2 id="pr-chart-title" class="text-lg font-semibold text-slate-900">{{ translator.trans(step == 'month' ? 'profit_chart_months' : 'profit_chart_days') }}</h2></div>
+    <div class="p-5">
+        <div class="mb-2 flex flex-wrap gap-x-5 gap-y-1 text-xs text-slate-600">
+            <span class="inline-flex items-center gap-1.5"><span class="inline-block h-0.5 w-5 bg-blue-500"></span>{{ translator.trans('profit_net_revenue') }}</span>
+            <span class="inline-flex items-center gap-1.5"><span class="inline-block h-0.5 w-5 bg-emerald-500"></span>{{ translator.trans('profit_gross_profit') }}</span>
+        </div>
+        <div class="relative overflow-x-auto">
+            <svg viewBox="0 0 {{ chart.width }} {{ chart.height }}" class="mx-auto h-auto w-full min-w-[520px] max-w-4xl" role="img" aria-label="{{ translator.trans(step == 'month' ? 'profit_chart_months' : 'profit_chart_days') }}">
+                {% for tick in chart.ticks %}
+                <line x1="{{ chart.left }}" x2="{{ chart.right }}" y1="{{ tick.y }}" y2="{{ tick.y }}" class="{{ tick.value == 0 ? 'stroke-slate-400' : 'stroke-slate-200' }}" stroke-width="1"/>
+                <text x="{{ chart.left - 10 }}" y="{{ tick.y + 4 }}" text-anchor="end" class="fill-slate-500" font-size="12">{{ p.money(tick.value, cur) }}</text>
+                {% endfor %}
+                <polyline points="{{ chart.lines.revenue.polyline }}" fill="none" class="stroke-blue-500" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+                <polyline points="{{ chart.lines.profit.polyline }}" fill="none" stroke="#10b981" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+                {% for date in periods %}
+                {% set i = loop.index0 %}
+                {% set label = step == 'month' ? date|slice(5, 2) ~ '.' ~ date|slice(0, 4) : date|slice(8, 2) ~ '.' ~ date|slice(5, 2) %}
+                <circle cx="{{ chart.x[i] }}" cy="{{ chart.lines.revenue.points[i].y }}" r="{{ n <= 45 ? 3 : 6 }}" class="{{ n <= 45 ? 'fill-white stroke-blue-500' : '' }}"{% if n > 45 %} fill="transparent"{% endif %} stroke-width="2"><title>{{ label }} · {{ translator.trans('profit_net_revenue') }}: {{ p.money(chart.lines.revenue.points[i].value, cur) }}</title></circle>
+                <circle cx="{{ chart.x[i] }}" cy="{{ chart.lines.profit.points[i].y }}" r="{{ n <= 45 ? 3 : 6 }}" {% if n <= 45 %}class="fill-white" stroke="#10b981"{% else %}fill="transparent"{% endif %} stroke-width="2"><title>{{ label }} · {{ translator.trans('profit_gross_profit') }}: {{ p.money(chart.lines.profit.points[i].value, cur) }}</title></circle>
+                {% if i % every == 0 %}<text x="{{ chart.x[i] }}" y="{{ chart.height - 12 }}" text-anchor="middle" class="fill-slate-600" font-size="12">{{ label }}</text>{% endif %}
+                {% endfor %}
+            </svg>
+        </div>
+    </div>
+</section>
+
+{# The same numbers in one table, with the previous period #}
+<section class="mb-6 rounded-lg border border-slate-200 bg-white shadow-sm" aria-labelledby="pr-summary-title">
+    <div class="px-5 py-4 border-b border-slate-200"><h2 id="pr-summary-title" class="text-lg font-semibold text-slate-900">{{ translator.trans('profit_summary') }}</h2></div>
+    <div class="relative overflow-x-auto">
+        <table class="w-full min-w-[440px] text-sm">
+            <thead><tr class="border-b border-slate-200 text-left text-slate-600">
+                <th scope="col" class="px-5 py-2.5 font-semibold">{{ translator.trans('profit_col_metric') }}</th>
+                <th scope="col" class="px-3 py-2.5 text-right font-semibold">{{ translator.trans('profit_col_current') }}</th>
+                <th scope="col" class="px-5 py-2.5 text-right font-semibold">{{ translator.trans('profit_col_previous') }}</th>
+            </tr></thead>
+            <tbody>
+                {% for row in [
+                    {key: 'orders', now: totals.orders, then: previous_totals.orders, money: false},
+                    {key: 'returns', now: totals.returns, then: previous_totals.returns, money: false},
+                    {key: 'gross_revenue', now: totals.grossRevenue, then: previous_totals.grossRevenue, money: true},
+                    {key: 'refunds', now: totals.refunds, then: previous_totals.refunds, money: true},
+                    {key: 'net_revenue', now: totals.netRevenue, then: previous_totals.netRevenue, money: true},
+                    {key: 'without_cost', now: totals.revenueWithoutCost, then: previous_totals.revenueWithoutCost, money: true},
+                    {key: 'cogs', now: totals.cogs, then: previous_totals.cogs, money: true},
+                    {key: 'gross_profit', now: totals.grossProfit, then: previous_totals.grossProfit, money: true},
+                    {key: 'expenses', now: totals.expenses, then: previous_totals.expenses, money: true},
+                    {key: 'net_profit', now: totals.netProfit, then: previous_totals.netProfit, money: true},
+                    {key: 'delivery', now: totals.delivery, then: previous_totals.delivery, money: true}
+                ] %}
+                <tr class="border-b border-slate-100 last:border-0">
+                    <td class="px-5 py-2.5 text-slate-800">{{ translator.trans('profit_' ~ row.key) }}</td>
+                    <td class="whitespace-nowrap px-3 py-2.5 text-right font-medium text-slate-900">{{ row.money ? p.money(row.now / 100, cur) : row.now }}</td>
+                    <td class="whitespace-nowrap px-5 py-2.5 text-right text-slate-600">{{ row.money ? p.money(row.then / 100, cur) : row.then }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    <p class="border-t border-slate-100 px-5 py-3 text-xs text-slate-500">{{ translator.trans('profit_rules_note') }}</p>
+</section>
+
+{% if report.expenses is not empty %}
+<section class="mb-6 rounded-lg border border-slate-200 bg-white shadow-sm" aria-labelledby="pr-expenses-title">
+    <div class="px-5 py-4 border-b border-slate-200"><h2 id="pr-expenses-title" class="text-lg font-semibold text-slate-900">{{ translator.trans('expense_by_category') }}</h2></div>
+    <table class="w-full text-sm">
+        <tbody>
+            {% for category, cents in report.expenses %}
+            <tr class="border-b border-slate-100 last:border-0"><td class="px-5 py-2.5 text-slate-800">{{ category }}</td><td class="whitespace-nowrap px-5 py-2.5 text-right font-medium text-slate-900">{{ p.money(cents / 100, cur) }}</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</section>
+{% endif %}
+
+<div class="mb-6 grid grid-cols-1 gap-6">
+    {% for block in [{key: 'top', title: 'profit_top_title', rows: top_products}, {key: 'loss', title: 'profit_loss_title', rows: loss_products}] %}
+    <section class="rounded-lg border border-slate-200 bg-white shadow-sm" aria-labelledby="pr-{{ block.key }}-title">
+        <div class="flex flex-wrap items-center justify-between gap-2 px-5 py-4 border-b border-slate-200">
+            <h2 id="pr-{{ block.key }}-title" class="text-lg font-semibold text-slate-900">{{ translator.trans(block.title, {count: top}) }}</h2>
+            <a href="/admin/profit/export/products?{{ query }}" class="{{ link }}">{{ translator.trans('profit_export_products') }}</a>
+        </div>
+        {% if block.rows is not empty %}
+        <div class="relative overflow-x-auto">
+            <table class="w-full min-w-[440px] text-sm">
+                <thead><tr class="border-b border-slate-200 text-left text-slate-600">
+                    <th scope="col" class="px-5 py-2.5 font-semibold">{{ translator.trans('profit_col_product') }}</th>
+                    <th scope="col" class="px-3 py-2.5 text-right font-semibold">{{ translator.trans('profit_col_quantity') }}</th>
+                    <th scope="col" class="px-3 py-2.5 text-right font-semibold">{{ translator.trans('profit_gross_profit') }}</th>
+                    <th scope="col" class="px-5 py-2.5 text-right font-semibold">{{ translator.trans('profit_col_margin') }}</th>
+                </tr></thead>
+                <tbody>
+                    {% for r in block.rows %}
+                    <tr class="border-b border-slate-100 last:border-0">
+                        <td class="px-5 py-2.5"><a href="/admin/products/{{ r.productId }}/edit" class="block max-w-xs truncate text-blue-600 hover:underline" title="{{ r.name }}">{{ r.name }}</a></td>
+                        <td class="px-3 py-2.5 text-right text-slate-700">{{ r.quantity }}</td>
+                        <td class="whitespace-nowrap px-3 py-2.5 text-right font-medium {{ r.profit < 0 ? 'text-rose-700' : 'text-slate-900' }}">{{ p.money(r.profit / 100, cur) }}</td>
+                        <td class="whitespace-nowrap px-5 py-2.5 text-right text-slate-700">{{ r.margin is null ? '—' : r.margin|number_format(1, '.', '') ~ '%' }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}<p class="px-5 py-8 text-center text-sm text-slate-400">{{ translator.trans('analytics_no_data') }}</p>{% endif %}
+    </section>
+    {% endfor %}
+</div>
+
+{% if switches is not empty %}
+<section class="mb-6 rounded-lg border border-slate-200 bg-white shadow-sm" aria-labelledby="pr-rates-title">
+    <div class="px-5 py-4 border-b border-slate-200">
+        <h2 id="pr-rates-title" class="text-lg font-semibold text-slate-900">{{ translator.trans('profit_rates_title') }}</h2>
+        <p class="mt-1 text-sm text-slate-600">{{ translator.trans('profit_rates_hint') }}</p>
+    </div>
+    <ul class="space-y-3 p-5">
+        {% for s in switches %}
+        <li>
+            <form method="POST" action="/admin/profit/rate" class="flex flex-wrap items-center gap-2 text-sm text-slate-800">
+                {{ csrf.field()|raw }}
+                <input type="hidden" name="switch_id" value="{{ s.id }}">
+                <span>{{ locale.formatDate(s.created_at) }}: 1 {{ s.from_code }} =</span>
+                <input type="text" inputmode="decimal" name="rate" value="{{ s.report_rate }}" aria-label="{{ translator.trans('profit_rate_label', {from: s.from_code, to: s.to_code}) }}" class="w-32 rounded-md border border-slate-300 px-3 py-1.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                <span>{{ s.to_code }}</span>
+                <button type="submit" class="{{ link }}">{{ translator.trans('save') }}</button>
+            </form>
+        </li>
+        {% endfor %}
+    </ul>
+</section>
+{% endif %}
+
+<script nonce="{{ csp_nonce() }}">
+(function () {
+    // The date fields matter only for "custom"; the server checks everything again.
+    var form = document.querySelector('[data-profit-form]');
+    if (!form) return;
+    var range = form.querySelector('[data-range]'), custom = form.querySelector('[data-custom]');
+    range.addEventListener('change', function () { custom.classList.toggle('hidden', range.value !== 'custom'); });
+})();
+</script>
+{% endblock %}

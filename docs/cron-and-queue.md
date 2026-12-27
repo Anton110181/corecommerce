@@ -30,6 +30,7 @@ Without cron the shop works, but background jobs, unpaid-order cancellation, upd
 | `delivery_track` | Asks carriers about waybills that are not final yet |
 | `cart_prune` | Deletes saved carts nobody touched for a long time |
 | `orders_cancel_unpaid` | Cancels orders that wait for an online payment too long |
+| `stock_journal_prune` | Deletes stock journal records older than the period chosen on the journal page (off by default) |
 
 You can also run them by hand with the console (see [Command line](cli.md)).
 

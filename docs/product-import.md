@@ -30,6 +30,7 @@ Failed rows never stop the import: they are skipped and listed in the report, wh
 | `brand` | new products | Brand name. A brand that is not in the dictionary is created (the check reports it). |
 | `old_price` | no | Crossed-out price. `0` removes it. |
 | `stock` | no | Quantity. Written through the warehouse, so it appears in the stock movements. |
+| `cost` | no | Purchase price of one unit (up to 4 decimals). It replaces the stored cost; buyers never see it. |
 | `category` | no | An id, a name, or a path `Parent > Child`. A category is never created: if it is not found, or the name is ambiguous, the row is an error. |
 | `description` | no | Product description (HTML allowed, cleaned as in the product form). |
 | `slug` | no | URL name; generated from the name when empty. |
@@ -42,7 +43,7 @@ Rules for existing products:
 
 - An **empty cell changes nothing**, so a file with only `sku`, `price` and `stock` updates just prices and stock.
 - If the new `price` is not lower than the existing old price and the file has no `old_price`, the old price is cleared (a warning is reported).
-- A SKU that belongs to a product **with options** updates only the stock of that option (a warning is reported); everything else is edited in the product form.
+- A SKU that belongs to a product **with options** updates only the stock and cost of that option (a warning is reported); everything else is edited in the product form.
 - Attributes of the product are not touched by the import.
 - A SKU repeated inside one file is reported when the file is uploaded; the later row overwrites the earlier one in the real import.
 

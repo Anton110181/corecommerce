@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Profit\CostService;
 use App\Models\Category;
 use App\Models\Product;
 use App\Support\MeasureUnits;
@@ -119,7 +120,7 @@ class ProductService
     {
         return [
             'name' => '', 'slug' => '', 'description' => '', 'meta_title' => '', 'meta_description' => '', 'category_id' => '', 'brand_id' => '', 'tax_class_id' => '',
-            'sku' => '', 'price' => '', 'old_price' => '', 'stock' => '0',
+            'sku' => '', 'price' => '', 'old_price' => '', 'stock' => '0', 'cost' => '', 'cost_was' => '',
             'weight_kg' => '', 'length_cm' => '', 'width_cm' => '', 'height_cm' => '',
             'weight_kg_unit' => $this->units()->weightUnit(), 'length_cm_unit' => $this->units()->dimensionUnit(), 'width_cm_unit' => $this->units()->dimensionUnit(), 'height_cm_unit' => $this->units()->dimensionUnit(),
             'hs_code' => '', 'origin_country' => '', 'customs_description' => '',
@@ -133,6 +134,7 @@ class ProductService
     {
         $variant = $this->defaultVariant((int) $product->id);
         $text = fn (mixed $v): string => $v === null ? '' : rtrim(rtrim((string) $v, '0'), '.');
+        $cost = $variant !== null ? $this->variants->cost((int) $variant['id']) : '';
 
         return [
             'name' => (string) $product->name,
@@ -147,6 +149,8 @@ class ProductService
             'price' => number_format((float) $product->base_price, 2, '.', ''),
             'old_price' => $product->base_old_price !== null ? number_format((float) $product->base_old_price, 2, '.', '') : '',
             'stock' => (string) ($variant !== null ? $this->variants->onHand((int) $variant['id']) : (int) $product->stock),
+            'cost' => $cost,
+            'cost_was' => $cost,
             // the field names keep the base units; the values are shown in the shop's units (Settings → General → Localization)
             // a small size is shown in the smaller unit (194 g, not 0.194 kg) with its unit selected next to the field
             'weight_kg' => $this->units()->fromBase('weight', $product->weight_kg, $this->units()->friendlyUnit('weight', $product->weight_kg)),
@@ -239,6 +243,11 @@ class ProductService
             if ($rowErrors !== []) {
                 $errors['variants'] = 'error_product_variants_invalid';
             }
+
+            // without options the cost has its own field in the form
+            if (!$hasOptions && isset($rowErrors['']['cost'])) {
+                $errors['cost'] = $rowErrors['']['cost'];
+            }
         }
 
         $result = [
@@ -326,7 +335,7 @@ class ProductService
         ];
     }
 
-    /** @return array<string,array{sku: string, stock: string, active: bool}> the variant rows exactly as they were sent */
+    /** @return array<string,array{sku: string, stock: string, cost: string, cost_was: string, active: bool}> the variant rows exactly as they were sent */
     private function postedRows(array $input): array
     {
         $rows = [];
@@ -337,6 +346,8 @@ class ProductService
                     $rows[(string) $key] = [
                         'sku' => is_string($item['sku'] ?? null) ? $item['sku'] : '',
                         'stock' => is_string($item['stock'] ?? null) ? $item['stock'] : '',
+                        'cost' => is_string($item['cost'] ?? null) ? $item['cost'] : '',
+                        'cost_was' => is_string($item['cost_was'] ?? null) ? $item['cost_was'] : '',
                         'active' => ($item['active'] ?? '') === '1',
                     ];
                 }
@@ -376,7 +387,7 @@ class ProductService
      *
      * @param array<int, array{key: string, hash: string}> $combos
      * @param array<string,array<string,string>> $rowErrors combination key => field => translation key
-     * @return array<string, array{sku: ?string, stock: int, active: bool}>
+     * @return array<string, array{sku: ?string, stock: int, cost: ?string, active: bool}>
      */
     private function parseRows(array $input, array $values, array $combos, array $pricing, bool $hasOptions, ?int $productId, array &$rowErrors): array
     {
@@ -393,14 +404,26 @@ class ProductService
             $key = $combo['key'];
 
             if (!$hasOptions) {
-                $item = ['sku' => $values['sku'], 'stock' => (string) $pricing['stock'], 'active' => '1'];
+                $item = ['sku' => $values['sku'], 'stock' => (string) $pricing['stock'], 'cost' => $values['cost'], 'cost_was' => $values['cost_was'], 'active' => '1'];
             } else {
                 $item = is_array($var[$key] ?? null) ? $var[$key] : ['sku' => '', 'stock' => '0', 'active' => '1'];
             }
 
             $sku = is_string($item['sku'] ?? null) ? trim(preg_replace('/\s+/u', ' ', $item['sku']) ?? '') : '';
             $stock = is_string($item['stock'] ?? null) ? trim($item['stock']) : '';
-            $row = ['sku' => null, 'stock' => 0, 'active' => ($item['active'] ?? '') === '1'];
+            $row = ['sku' => null, 'stock' => 0, 'cost' => null, 'active' => ($item['active'] ?? '') === '1'];
+
+            // '' = the cost is unknown; null = leave it (not sent, or not changed in the form)
+            if (is_string($item['cost'] ?? null)) {
+                $cost = Money::clean($item['cost']);
+                $was = is_string($item['cost_was'] ?? null) ? Money::clean($item['cost_was']) : null;
+
+                if ($cost !== '' && !CostService::isValid($cost)) {
+                    $rowErrors[$key]['cost'] = 'error_cost_invalid';
+                } elseif ($cost !== $was) {
+                    $row['cost'] = $cost;
+                }
+            }
 
             if ($sku !== '') {
                 if (!preg_match('/^[A-Za-z0-9][A-Za-z0-9._\-]{0,' . (self::SKU_MAX - 1) . '}$/', $sku)) {
@@ -500,6 +523,9 @@ class ProductService
             'price' => Money::clean($singleLine($text('price'))),
             'old_price' => Money::clean($singleLine($text('old_price'))),
             'stock' => $singleLine($text('stock')),
+            // null = the form or the caller did not send the field: the stored cost stays
+            'cost' => is_string($input['cost'] ?? null) ? Money::clean($singleLine($text('cost'))) : null,
+            'cost_was' => Money::clean($singleLine($text('cost_was'))),
             'weight_kg' => $singleLine($text('weight_kg')),
             'length_cm' => $singleLine($text('length_cm')),
             'width_cm' => $singleLine($text('width_cm')),

@@ -156,9 +156,9 @@ class ProductImportController extends BaseController
         $price = static fn (string $value): string => $comma ? str_replace('.', ',', $value) : $value;
 
         $examples = [
-            ['sku' => 'EX-HEAD-001', 'name' => $this->t('import_example_name_1'), 'price' => $price('59.90'), 'old_price' => $price('79.90'), 'stock' => '25',
+            ['sku' => 'EX-HEAD-001', 'name' => $this->t('import_example_name_1'), 'price' => $price('59.90'), 'old_price' => $price('79.90'), 'stock' => '25', 'cost' => $price('35.00'),
                 'brand' => $this->t('import_example_brand'), 'description' => $this->t('import_example_description_1'), 'weight' => $price('0.25'), 'length' => '18', 'width' => '16', 'height' => '8'],
-            ['sku' => 'EX-CABLE-001', 'name' => $this->t('import_example_name_2'), 'price' => $price('9.50'), 'stock' => '120', 'brand' => $this->t('import_example_brand'), 'weight' => $price('0.05')],
+            ['sku' => 'EX-CABLE-001', 'name' => $this->t('import_example_name_2'), 'price' => $price('9.50'), 'stock' => '120', 'cost' => $price('4.20'), 'brand' => $this->t('import_example_brand'), 'weight' => $price('0.05')],
         ];
         // the columns of the other languages of the shop are at the end, empty in the examples
         $columns = $this->make(ProductRowImporter::class)->columns();

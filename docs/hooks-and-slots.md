@@ -42,6 +42,26 @@ Rules for listeners:
 - Do not assume a hook exists in every installation: check `has()` before relying on a result.
 - Never trust the arguments blindly. Validate input from the request.
 
+### Order and payment events
+
+Actions that tell plugins what happened. They can run inside the transaction of the change, so a listener only does quick database work (usually: puts a job in the queue, see `App\Integration\EventRelay`). A listener that fails is logged; the order or payment goes on.
+
+| Hook | Arguments | When |
+|---|---|---|
+| `order.placed` | order id | A buyer placed an order at the checkout. |
+| `order.status_changed` | order id, old status, new status | The status changed. |
+| `payment.paid` | array: `order_id`, `payment_id`, `amount`, `currency`, `gateway`, `reference` | An online gateway took the money, or an administrator marked the order as paid (`gateway` is `manual`). Once per payment, even if the order was cancelled meanwhile. |
+| `payment.unpaid` | array: as `payment.paid` | An administrator removed a manual mark made by mistake. |
+| `payment.refunded` | array: `order_id`, `payment_id`, `amount`, `currency`, `source` | Money went back to the buyer. `amount` is this refund only. |
+
+Money taken outside the shop (cash on delivery, bank transfer) is known only after the administrator marks the order as paid.
+
+An accounting driver (`App\Accounting\AccountingProviderInterface`) receives the same news through the queue as `AccountingEvent`.
+
+### Figures of an order
+
+`App\Profit\ProfitReportService::order($orderId)` returns an `OrderProfit`: revenue without tax and after discounts, refunds, delivery, purchase cost and the lines, in cents of the current shop currency. It returns `null` for an unknown order or when no rate from the order's currency is known. `cogs` is `null` until the cost of every line is known (goods not shipped yet, or no purchase price). The purchase cost must never reach the storefront, buyers' e-mails or product feeds.
+
 ## Slots
 
 A slot is a named place in a theme template:

@@ -2,9 +2,13 @@
 
 namespace App\Services;
 
+use App\Support\Money;
 use App\Inventory\StockException;
+use App\Inventory\StockLock;
+use App\Profit\CostService;
 use App\Inventory\InventoryProviderInterface;
 use CoreCommerce\Core\Database\Connection;
+use CoreCommerce\Core\TransactionManager;
 
 /** Admin side of the warehouse: the quick adjustment form, the stock list and the movement journal. */
 class StockService
@@ -14,7 +18,7 @@ class StockService
     public const SKU_MAX = 64;
     public const TYPES = ['add', 'subtract', 'set'];
 
-    public function __construct(private InventoryProviderInterface $warehouse, private StockLocationService $locations)
+    public function __construct(private InventoryProviderInterface $warehouse, private StockLocationService $locations, private CostService $costs, private CurrencyService $currencies)
     {
     }
 
@@ -38,7 +42,7 @@ class StockService
     public function adjust(array $input, ?int $userId): array
     {
         $text = fn (string $key): string => is_string($input[$key] ?? null) ? trim($input[$key]) : '';
-        $values = ['sku' => $text('sku'), 'quantity' => $text('quantity'), 'type' => $text('type'), 'comment' => $text('comment'), 'location' => $text('location')];
+        $values = ['sku' => $text('sku'), 'quantity' => $text('quantity'), 'type' => $text('type'), 'comment' => $text('comment'), 'location' => $text('location'), 'cost' => $text('cost')];
         $fail = fn (string $error, string $field, array $params = []) => ['error' => $error, 'params' => $params, 'field' => $field, 'values' => $values, 'sku' => null];
 
         if ($values['sku'] === '') {
@@ -65,6 +69,17 @@ class StockService
             return $fail('error_stock_location_unknown', 'location');
         }
 
+        $cost = Money::clean($values['cost']);
+
+        if ($cost !== '' && !CostService::isValid($cost)) {
+            return $fail('error_cost_invalid', 'cost');
+        }
+
+        // goods that leave the stock are not bought: there is no price to enter
+        if ($cost !== '' && $values['type'] === 'subtract') {
+            return $fail('error_cost_not_for_writeoff', 'cost');
+        }
+
         $variant = $this->findBySku($values['sku']);
 
         if ($variant === null) {
@@ -76,16 +91,47 @@ class StockService
         $comment = $values['comment'] !== '' ? $values['comment'] : null;
 
         try {
-            match ($values['type']) {
-                'add' => $this->warehouse->receive($variant['id'], $quantity, $comment, $userId, null, $locationId),
-                'subtract' => $this->warehouse->writeOff($variant['id'], $quantity, $comment, $userId, null, $locationId),
-                'set' => $this->warehouse->correct($variant['id'], $quantity, $comment, $userId, null, $locationId),
-            };
+            TransactionManager::transaction(function () use ($variant, $values, $quantity, $comment, $userId, $locationId, $cost): void {
+                // the quantity before the receipt must not change until the average is written
+                StockLock::variants([$variant['id']]);
+
+                match ($values['type']) {
+                    'add' => $this->receive($variant['id'], $quantity, $comment, $userId, $locationId, $cost),
+                    'subtract' => $this->warehouse->writeOff($variant['id'], $quantity, $comment, $userId, null, $locationId),
+                    'set' => $this->warehouse->correct($variant['id'], $quantity, $comment, $userId, null, $locationId),
+                };
+
+                // with "set" the entered price is the cost itself, not one more purchase
+                if ($values['type'] === 'set' && $cost !== '') {
+                    $this->costs->set($variant['id'], $cost);
+                }
+            });
         } catch (StockException $e) {
             return $fail($e->getMessage(), in_array($e->getMessage(), ['error_stock_location_unknown', 'error_stock_location_inactive'], true) ? 'location' : 'quantity', $e->params());
         }
 
         return ['error' => null, 'params' => [], 'field' => null, 'values' => $values, 'sku' => $variant['sku']];
+    }
+
+    /** Goods received; with a purchase price the average cost follows and the price is kept in the journal. */
+    private function receive(int $variantId, int $quantity, ?string $comment, ?int $userId, ?int $locationId, string $cost): void
+    {
+        if ($cost === '') {
+            $this->warehouse->receive($variantId, $quantity, $comment, $userId, null, $locationId);
+
+            return;
+        }
+
+        $pdo = Connection::getInstance();
+        $movements = Connection::getQuotedTableName('stock_movements');
+        $onHand = $this->warehouse->onHand($variantId);
+        $last = (int) $pdo->query("SELECT COALESCE(MAX(id), 0) FROM {$movements}")->fetchColumn();
+
+        $this->warehouse->receive($variantId, $quantity, $comment, $userId, null, $locationId);
+        $this->costs->receive($variantId, $onHand, $quantity, $cost);
+
+        $pdo->prepare("UPDATE {$movements} SET unit_cost = ?, cost_currency = ? WHERE id > ? AND variant_id = ? AND type = 'receipt'")
+            ->execute([str_replace(',', '.', $cost), $this->currencies->currentCode(), $last, $variantId]);
     }
 
     /**
@@ -191,6 +237,8 @@ class StockService
             return $row;
         }, $stmt->fetchAll(\PDO::FETCH_ASSOC));
         $rows = $this->withSplit($rows);
+        $costs = $this->costs->forVariants(array_map(static fn (array $r): int => (int) $r['id'], $rows));
+        $rows = array_map(static fn (array $r): array => $r + ['cost' => CostService::display($costs[(int) $r['id']] ?? null)], $rows);
 
         return ['rows' => $rows, 'total' => $total, 'pages' => $pages, 'page' => $page];
     }
@@ -237,17 +285,34 @@ class StockService
     }
 
     /**
-     * The journal, newest first. $sku filters one SKU (exact, case-insensitive).
+     * The journal, newest first. $sku filters one SKU (exact, case-insensitive); $from and $to are days "2026-12-27", both included.
      *
      * @return array{rows: array<int, array<string, mixed>>, total: int, pages: int, page: int}
      */
-    public function movements(int $page, int $perPage = self::PER_PAGE, string $sku = ''): array
+    public function movements(int $page, int $perPage = self::PER_PAGE, string $sku = '', string $from = '', string $to = ''): array
     {
         $pdo = Connection::getInstance();
         $movements = Connection::getQuotedTableName('stock_movements');
         $users = Connection::getQuotedTableName('users');
-        $where = $sku !== '' ? 'WHERE m.sku = ?' : '';
-        $params = $sku !== '' ? [$sku] : [];
+        $conditions = [];
+        $params = [];
+
+        if ($sku !== '') {
+            $conditions[] = 'm.sku = ?';
+            $params[] = $sku;
+        }
+
+        if ($from !== '') {
+            $conditions[] = 'm.created_at >= ?';
+            $params[] = $from . ' 00:00:00';
+        }
+
+        if ($to !== '') {
+            $conditions[] = 'm.created_at <= ?';
+            $params[] = $to . ' 23:59:59';
+        }
+
+        $where = $conditions !== [] ? 'WHERE ' . implode(' AND ', $conditions) : '';
 
         $stmt = $pdo->prepare("SELECT COUNT(*) FROM {$movements} m {$where}");
         $stmt->execute($params);
@@ -257,7 +322,7 @@ class StockService
 
         $locations = Connection::getQuotedTableName('stock_locations');
         $stmt = $pdo->prepare(
-            "SELECT m.id, m.sku, m.type, m.quantity, m.on_hand_after, m.reserved_after, m.comment, m.reference, m.created_at, u.name AS user_name,
+            "SELECT m.id, m.sku, m.type, m.quantity, m.on_hand_after, m.reserved_after, m.comment, m.reference, m.created_at, m.unit_cost, m.cost_currency, u.name AS user_name,
                     l.code AS location_code, l.name AS location_name, l.is_default AS location_default
                FROM {$movements} m LEFT JOIN {$users} u ON u.id = m.user_id LEFT JOIN {$locations} l ON l.id = m.location_id
                {$where}
@@ -266,7 +331,9 @@ class StockService
         );
         $stmt->execute($params);
 
-        return ['rows' => $stmt->fetchAll(\PDO::FETCH_ASSOC), 'total' => $total, 'pages' => $pages, 'page' => $page];
+        $rows = array_map(static fn (array $r): array => ['unit_cost' => CostService::display($r['unit_cost'])] + $r, $stmt->fetchAll(\PDO::FETCH_ASSOC));
+
+        return ['rows' => $rows, 'total' => $total, 'pages' => $pages, 'page' => $page];
     }
 
     /** @return array{id: int, sku: string}|null */

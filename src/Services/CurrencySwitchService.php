@@ -294,6 +294,8 @@ class CurrencySwitchService
         // Where the prices are entered.
         $pdo->exec("UPDATE {$products} SET base_price = ROUND(base_price * {$r}, {$digits}), base_old_price = ROUND(base_old_price * {$r}, {$digits})");
         $pdo->exec("UPDATE {$options} SET price_delta = ROUND(price_delta * {$r}, {$digits})");
+        // Purchase costs are kept in the shop currency too (averages keep their 4 decimals).
+        $pdo->exec('UPDATE ' . Connection::getQuotedTableName('variant_costs') . " SET cost = ROUND(cost * {$r}, 4)");
 
         // SKU price = base price + the adjustments of its options (as VariantService builds it).
         $adjustment = "COALESCE((SELECT SUM(pov.price_delta) FROM {$optionRows} vov

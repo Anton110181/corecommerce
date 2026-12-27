@@ -124,18 +124,19 @@ class Translator
 
     private function makeReplacements(string $line, array $replace): string
     {
+        $pairs = [];
+
         foreach ($replace as $key => $value) {
             // a key may be a number and a value a number: the text of both is what is replaced
             $key = (string) $key;
             $value = (string) $value;
-            $line = str_replace(
-                [':' . $key, ':' . strtoupper($key), ':' . ucfirst($key)],
-                [$value, strtoupper($value), ucfirst($value)],
-                $line
-            );
+            $pairs[':' . $key] = $value;
+            $pairs[':' . strtoupper($key)] = strtoupper($value);
+            $pairs[':' . ucfirst($key)] = ucfirst($value);
         }
 
-        return $line;
+        // all at once, the longest name first: ":page" must not eat the start of ":pages", and a value is never replaced again
+        return $pairs === [] ? $line : strtr($line, $pairs);
     }
 
     public function choice(string $key, int $number, array $replace = [], string $locale = null): string

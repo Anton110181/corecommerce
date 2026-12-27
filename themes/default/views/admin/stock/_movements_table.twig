@@ -10,6 +10,7 @@
                 <th scope="col" class="px-5 py-3 font-semibold">{{ translator.trans('stock_location') }}</th>
                 <th scope="col" class="px-5 py-3 font-semibold text-right">{{ translator.trans('stock_col_change') }}</th>
                 <th scope="col" class="px-5 py-3 font-semibold text-right">{{ translator.trans('stock_col_after') }}</th>
+                <th scope="col" class="px-5 py-3 font-semibold text-right">{{ translator.trans('stock_col_cost') }}</th>
                 <th scope="col" class="px-5 py-3 font-semibold">{{ translator.trans('stock_comment') }}</th>
                 <th scope="col" class="px-5 py-3 font-semibold">{{ translator.trans('stock_col_user') }}</th>
             </tr>
@@ -23,6 +24,7 @@
                 <td class="px-5 py-3 text-slate-600 whitespace-nowrap">{% if m.location_code %}{{ m.location_name != '' ? m.location_name : (m.location_default ? translator.trans('stock_location_default_name') : m.location_code) }}{% else %}—{% endif %}</td>
                 <td class="px-5 py-3 text-right whitespace-nowrap font-medium {{ m.quantity > 0 ? 'text-green-700' : 'text-red-700' }}">{{ m.quantity > 0 ? '+' : '' }}{{ m.quantity }}</td>
                 <td class="px-5 py-3 text-right whitespace-nowrap text-slate-700">{{ m.on_hand_after }}{% if m.reserved_after > 0 %} <span class="text-xs text-slate-400">({{ translator.trans('stock_reserved') }}: {{ m.reserved_after }})</span>{% endif %}</td>
+                <td class="px-5 py-3 text-right whitespace-nowrap text-slate-700">{% if m.unit_cost != '' %}{{ m.unit_cost }} <span class="text-xs text-slate-400">{{ m.cost_currency }}</span>{% else %}—{% endif %}</td>
                 <td class="px-5 py-3 text-slate-600 break-words max-w-xs">{{ m.comment ?: '—' }}{% if m.reference %} <span class="text-xs text-slate-400">{{ m.reference }}</span>{% endif %}</td>
                 <td class="px-5 py-3 text-slate-600">{{ m.user_name ?: '—' }}</td>
             </tr>

@@ -12,7 +12,7 @@ use App\Support\Queue\QueueInterface;
 use CoreCommerce\Core\Hooks\HookService;
 
 /**
- * Connects the events of the shop (order placed, status changed, money refunded) to the active accounting driver through the job queue.
+ * Connects the events of the shop (order placed, status changed, money paid or refunded) to the active accounting driver through the job queue.
  * With the driver "none" the listeners are not even registered. The job is put in the queue inside the transaction of the order,
  * so it exists exactly when the order change does; the worker calls AccountingProviderInterface::handle() later and repeats it when the system is down.
  */
@@ -43,6 +43,17 @@ final class AccountingRelay
         $hooks->add(OrderEvents::STATUS_CHANGED, static function (int $orderId, string $from, string $to) use ($push): void {
             $push(new AccountingEvent(AccountingEvent::ORDER_STATUS_CHANGED, $orderId, ['from' => $from, 'to' => $to]));
         });
+        foreach ([PaymentEvents::PAID => AccountingEvent::PAYMENT, PaymentEvents::UNPAID => AccountingEvent::PAYMENT_CANCELLED] as $hook => $type) {
+            $hooks->add($hook, static function (array $payment) use ($push, $type): void {
+                $push(new AccountingEvent($type, (int) $payment['order_id'], [
+                    'payment_id' => (int) $payment['payment_id'],
+                    'amount' => (string) $payment['amount'],
+                    'currency' => (string) $payment['currency'],
+                    'gateway' => (string) $payment['gateway'],
+                    'reference' => (string) $payment['reference'],
+                ]));
+            });
+        }
         $hooks->add(PaymentEvents::REFUNDED, static function (array $refund) use ($push): void {
             $push(new AccountingEvent(AccountingEvent::REFUND, (int) $refund['order_id'], [
                 'payment_id' => (int) $refund['payment_id'],

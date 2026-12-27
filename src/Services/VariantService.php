@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Inventory\InventoryInterface;
+use App\Profit\CostService;
 use App\Support\Money;
 use CoreCommerce\Core\Database\Connection;
 
@@ -17,7 +18,7 @@ use CoreCommerce\Core\Database\Connection;
  */
 class VariantService
 {
-    public function __construct(private InventoryInterface $inventory)
+    public function __construct(private InventoryInterface $inventory, private CostService $costs = new CostService())
     {
     }
 
@@ -27,10 +28,21 @@ class VariantService
         return $this->inventory->onHand($variantId);
     }
 
+    /** Purchase cost of one unit of a SKU as the admin shows it ('' = unknown). */
+    public function cost(int $variantId): string
+    {
+        return CostService::display($this->costs->get($variantId));
+    }
+
+    public function setCost(int $variantId, ?string $cost): void
+    {
+        $this->costs->set($variantId, $cost);
+    }
+
     /**
      * SKU rows of the form of an existing product: combination key => data. The default SKU has the empty key.
      *
-     * @return array<string, array{id: int, sku: string, stock: int, active: bool}>
+     * @return array<string, array{id: int, sku: string, stock: int, cost: string, active: bool}>
      */
     public function formState(int $productId): array
     {
@@ -58,7 +70,7 @@ class VariantService
                 continue;
             }
 
-            $state[$key] = ['id' => (int) $row['id'], 'sku' => (string) $row['sku'], 'stock' => $this->inventory->onHand((int) $row['id']), 'active' => (int) $row['is_active'] === 1];
+            $state[$key] = ['id' => (int) $row['id'], 'sku' => (string) $row['sku'], 'stock' => $this->inventory->onHand((int) $row['id']), 'cost' => $this->cost((int) $row['id']), 'active' => (int) $row['is_active'] === 1];
         }
 
         return $state;
@@ -88,7 +100,7 @@ class VariantService
      *
      * @param array<int, array<int, array{delta: int, sort: int}>> $options  attribute id => value id => adjustment (cents); [] = no options
      * @param array<int, array{key: string, hash: string, pairs: array<int, array{0:int,1:int}>, delta: int}> $combos result of ProductOptionService::combinations()
-     * @param array<string, array{sku: ?string, stock: int, active: bool}> $rows combination key => data from the form
+     * @param array<string, array{sku: ?string, stock: int, cost?: ?string, active: bool}> $rows combination key => data from the form
      * @param int $basePrice cents
      * @param ?int $baseOldPrice cents
      */
@@ -171,6 +183,11 @@ class VariantService
             }
 
             $this->inventory->setQuantity($id, $row['stock']);
+
+            // only a cost that the person changed: an old form must not overwrite the average of a newer receipt
+            if (($row['cost'] ?? null) !== null) {
+                $this->costs->set($id, $row['cost']);
+            }
             $order++;
         }
 

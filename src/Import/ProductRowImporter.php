@@ -6,6 +6,7 @@ namespace App\Import;
 
 use App\Inventory\InventoryInterface;
 use App\Inventory\StockException;
+use App\Profit\CostService;
 use App\Models\Product;
 use App\Services\BrandService;
 use App\Services\ProductService;
@@ -24,7 +25,7 @@ use CoreCommerce\Core\TransactionManager;
  * The quantity is written through the warehouse (InventoryInterface), never to the column directly.
  *
  * An empty cell never changes anything. A new product (a SKU the shop does not have) needs name, price and brand.
- * A SKU that is one of the SKUs of a product with options only gets its quantity: its price is made of the base price and
+ * A SKU that is one of the SKUs of a product with options only gets its quantity and cost: its price is made of the base price and
  * the adjustments of the options, which are edited in the product form.
  *
  * The texts in the other languages of the shop have their own columns: the field and the language code (name_en,
@@ -33,7 +34,7 @@ use CoreCommerce\Core\TransactionManager;
 final class ProductRowImporter
 {
     /** The columns of the file in the main language, in the order of the template; see columns() for the whole list. */
-    public const COLUMNS = ['sku', 'name', 'price', 'old_price', 'stock', 'category', 'brand', 'description', 'slug', 'weight', 'length', 'width', 'height', 'images', 'meta_title', 'meta_description'];
+    public const COLUMNS = ['sku', 'name', 'price', 'old_price', 'stock', 'cost', 'category', 'brand', 'description', 'slug', 'weight', 'length', 'width', 'height', 'images', 'meta_title', 'meta_description'];
 
     /** A SKU that is new needs these. */
     public const REQUIRED_FOR_NEW = ['name', 'price', 'brand'];
@@ -170,6 +171,13 @@ final class ProductRowImporter
             }
         }
 
+        // an empty cell keeps the stored cost
+        unset($input['cost'], $input['cost_was']);
+
+        if ($cell('cost') !== '') {
+            $input['cost'] = $cell('cost');
+        }
+
         $posted = $this->postedTranslations($row, $product);
 
         if ($posted !== []) {
@@ -276,16 +284,17 @@ final class ProductRowImporter
     }
 
     /**
-     * A SKU of a product with options: only the quantity is imported.
+     * A SKU of a product with options: only the quantity and the purchase cost are imported.
      *
      * @param array{id: int, product_id: int, options_hash: string} $variant
      */
     private function optionVariant(array $variant, array $row, bool $dry, array $out): array
     {
         $stock = trim((string) ($row['stock'] ?? ''));
-        $others = array_filter(array_diff($this->columns(), ['sku', 'stock']), static fn (string $c): bool => trim((string) ($row[$c] ?? '')) !== '');
+        $cost = Money::clean(trim((string) ($row['cost'] ?? '')));
+        $others = array_filter(array_diff($this->columns(), ['sku', 'stock', 'cost']), static fn (string $c): bool => trim((string) ($row[$c] ?? '')) !== '');
 
-        if ($stock === '') {
+        if ($stock === '' && $cost === '') {
             $this->warn($out, 'stock', 'import_warn_option_variant_nothing');
             $out['status'] = 'skipped';
 
@@ -294,8 +303,12 @@ final class ProductRowImporter
 
         $quantity = self::stock($stock);
 
-        if (!preg_match('/^\d{1,9}$/', $quantity) || (int) $quantity > self::STOCK_MAX) {
+        if ($stock !== '' && (!preg_match('/^\d{1,9}$/', $quantity) || (int) $quantity > self::STOCK_MAX)) {
             return $this->failed($out, 'stock', 'error_product_stock_invalid');
+        }
+
+        if ($cost !== '' && !CostService::isValid($cost)) {
+            return $this->failed($out, 'cost', 'error_cost_invalid');
         }
 
         if ($others !== []) {
@@ -303,7 +316,15 @@ final class ProductRowImporter
         }
 
         if (!$dry) {
-            TransactionManager::transaction(function () use ($variant, $quantity): void {
+            TransactionManager::transaction(function () use ($variant, $stock, $quantity, $cost): void {
+                if ($cost !== '') {
+                    $this->variants->setCost($variant['id'], $cost);
+                }
+
+                if ($stock === '') {
+                    return;
+                }
+
                 $this->inventory->setQuantity($variant['id'], (int) $quantity);
                 $product = Product::find($variant['product_id']);
 
@@ -463,7 +484,7 @@ final class ProductRowImporter
         foreach ($rowErrors as $fields) {
             foreach ($fields as $field => $code) {
                 $found = true;
-                $this->error($out, $field === 'stock' ? 'stock' : 'sku', $code, self::params($code));
+                $this->error($out, in_array($field, ['stock', 'cost'], true) ? $field : 'sku', $code, self::params($code));
             }
         }
 

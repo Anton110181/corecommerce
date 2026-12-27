@@ -101,6 +101,9 @@
                             {type: 'text', inputmode: 'numeric', autocomplete: 'off', maxlength: 14}) }}
                         {{ f.input('sku', 'sku', translator.trans('product_sku'), values.sku, e.sku is defined ? translator.trans(e.sku, {max: rules.sku_max}) : '',
                             {maxlength: rules.sku_max, autocomplete: 'off', spellcheck: 'false'}, translator.trans('product_sku_hint')) }}
+                        {{ f.input('cost', 'cost', translator.trans('product_cost'), values.cost, e.cost is defined ? translator.trans(e.cost) : '',
+                            {type: 'text', inputmode: 'decimal', autocomplete: 'off', maxlength: 15}, translator.trans('product_cost_hint')) }}
+                        <input type="hidden" name="cost_was" value="{{ values.cost_was }}">
                     </div>
                 </div>
             </section>
@@ -177,7 +180,7 @@
 
                     <div class="mt-6 hidden" data-variants
                          data-rows="{{ variant_rows|json_encode }}" data-errors="{{ variant_errors|json_encode }}"
-                         data-label-sku="{{ translator.trans('product_variant_sku') }}" data-label-stock="{{ translator.trans('product_variant_stock') }}" data-label-active="{{ translator.trans('product_variant_active') }}" data-placeholder-sku="{{ translator.trans('product_variant_sku_auto') }}">
+                         data-label-sku="{{ translator.trans('product_variant_sku') }}" data-label-stock="{{ translator.trans('product_variant_stock') }}" data-label-cost="{{ translator.trans('product_variant_cost') }}" data-label-active="{{ translator.trans('product_variant_active') }}" data-placeholder-sku="{{ translator.trans('product_variant_sku_auto') }}">
                         <h3 class="text-base font-semibold text-slate-900 mb-1">{{ translator.trans('product_variants') }}</h3>
                         <p class="text-xs text-slate-500 mb-3">{{ translator.trans('product_variants_hint', {max: variants_max}) }}</p>
                         <p class="mb-3 text-sm text-red-600 hidden" role="alert" data-variants-limit>{{ translator.trans('error_product_variants_limit', {max: variants_max}) }}</p>
@@ -190,6 +193,7 @@
                                         <th scope="col" class="px-3 py-2 font-semibold text-right">{{ translator.trans('product_variant_price') }}</th>
                                         <th scope="col" class="px-3 py-2 font-semibold text-right">{{ translator.trans('product_variant_old_price') }}</th>
                                         <th scope="col" class="px-3 py-2 font-semibold">{{ translator.trans('product_variant_stock') }}</th>
+                                        <th scope="col" class="px-3 py-2 font-semibold">{{ translator.trans('product_variant_cost') }}</th>
                                         <th scope="col" class="px-3 py-2 font-semibold text-center">{{ translator.trans('product_variant_active') }}</th>
                                     </tr>
                                 </thead>
@@ -617,6 +621,8 @@
                 rowState[tr.dataset.key] = {
                     sku: tr.querySelector('[data-v-sku]').value,
                     stock: tr.querySelector('[data-v-stock]').value,
+                    cost: tr.querySelector('[data-v-cost]').value,
+                    cost_was: tr.querySelector('[data-v-cost-was]').value,
                     active: tr.querySelector('[data-v-active]').checked
                 };
             });
@@ -652,7 +658,7 @@
             var old = oldPrice.value.trim() === '' ? null : cents(oldPrice.value);
 
             list.slice(0, MAX_VARIANTS).forEach(function (combo) {
-                var st = rowState[combo.key] || {sku: '', stock: '0', active: true};
+                var st = rowState[combo.key] || {sku: '', stock: '0', cost: '', cost_was: '', active: true};
                 var er = rowErrors[combo.key] || {};
                 var tr = document.createElement('tr');
                 tr.dataset.key = combo.key;
@@ -693,6 +699,15 @@
                 stock.dataset.vStock = '1'; stock.maxLength = 9;
                 stockCell.appendChild(stock);
                 if (er.stock) { var p2 = document.createElement('p'); p2.className = 'mt-1 text-xs text-red-600'; p2.setAttribute('role', 'alert'); p2.textContent = er.stock; stockCell.appendChild(p2); }
+
+                var costCell = cell('w-32');
+                var cost = input('cost', st.cost || '', er.cost ? 'border-red-500 focus:ring-red-500' : 'border-slate-300 focus:ring-blue-500', vd.labelCost || '', 'decimal');
+                cost.dataset.vCost = '1'; cost.maxLength = 15;
+                costCell.appendChild(cost);
+                var costWas = document.createElement('input');
+                costWas.type = 'hidden'; costWas.name = 'var[' + combo.key + '][cost_was]'; costWas.value = st.cost_was !== undefined ? st.cost_was : (st.cost || ''); costWas.dataset.vCostWas = '1';
+                costCell.appendChild(costWas);
+                if (er.cost) { var p3 = document.createElement('p'); p3.className = 'mt-1 text-xs text-red-600'; p3.setAttribute('role', 'alert'); p3.textContent = er.cost; costCell.appendChild(p3); }
 
                 var activeCell = cell('text-center');
                 var active = document.createElement('input');

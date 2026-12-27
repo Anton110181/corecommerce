@@ -29,6 +29,9 @@ use CoreCommerce\Core\TransactionManager;
  */
 class PaymentService
 {
+    /** The "gateway" of a payment an administrator marked by hand. Not in the registry: a payment method cannot use it. */
+    public const MANUAL = 'manual';
+
     /** A payment attempt is asked about at most this often when the buyer comes back (seconds). */
     private const CHECK_PAUSE = 20;
 
@@ -174,6 +177,10 @@ class PaymentService
                 $pdo->prepare("UPDATE {$table} SET status = ?, external_id = COALESCE(?, external_id), message = ?, paid_at = CURRENT_TIMESTAMP WHERE id = ?")
                     ->execute([PaymentStatus::PAID, $n->externalId, $message, $payment['id']]);
                 $this->confirmOrder((int) $payment['order_id'], (string) $payment['reference']);
+                PaymentEvents::paid([
+                    'order_id' => (int) $payment['order_id'], 'payment_id' => (int) $payment['id'], 'amount' => (string) $payment['amount'],
+                    'currency' => (string) $payment['currency'], 'gateway' => (string) $payment['gateway'], 'reference' => (string) $payment['reference'],
+                ]);
 
                 return 'paid';
             }
@@ -196,6 +203,89 @@ class PaymentService
                 ->execute([$n->status, $n->externalId, $message, $payment['id']]);
 
             return $n->status;
+        });
+    }
+
+    // ------------------------------------------------------------------ money taken outside the shop
+
+    /** May an administrator mark this order as paid: something to pay, not cancelled or returned, no money recorded yet. */
+    public function canMarkPaid(int $orderId): bool
+    {
+        $order = $this->order($orderId);
+
+        if ($order === null || $order['total_cents'] <= 0 || in_array($order['status'], [OrderStatus::CANCELLED, OrderStatus::RETURNED], true)) {
+            return false;
+        }
+
+        $stmt = Connection::getInstance()->prepare('SELECT COUNT(*) FROM ' . Connection::getQuotedTableName('payments') . ' WHERE order_id = ? AND status IN (?, ?)');
+        $stmt->execute([$orderId, PaymentStatus::PAID, PaymentStatus::REFUNDED]);
+
+        return (int) $stmt->fetchColumn() === 0;
+    }
+
+    /**
+     * The money came outside the shop (cash on delivery, bank transfer): records a payment of the whole order and tells the listeners,
+     * as an online payment does. An order that waits for payment is confirmed; any other status stays.
+     *
+     * @return bool false when the order cannot be marked (see canMarkPaid)
+     */
+    public function markPaid(int $orderId, ?int $adminId): bool
+    {
+        return (bool) TransactionManager::transaction(function () use ($orderId, $adminId): bool {
+            $pdo = Connection::getInstance();
+            // two clicks at once: the second one waits here and then finds the payment
+            $pdo->prepare('SELECT id FROM ' . Connection::getQuotedTableName('orders') . ' WHERE id = ? FOR UPDATE')->execute([$orderId]);
+
+            if (!$this->canMarkPaid($orderId)) {
+                return false;
+            }
+
+            $order = $this->order($orderId);
+            $payment = [
+                'order_id' => $orderId, 'amount' => Money::format($order['total_cents']), 'currency' => $order['currency'],
+                'gateway' => self::MANUAL, 'reference' => self::MANUAL . '-' . $orderId . '-' . bin2hex(random_bytes(4)),
+            ];
+
+            $pdo->prepare('INSERT INTO ' . Connection::getQuotedTableName('payments') . ' (order_id, gateway, reference, amount, currency, status, message, paid_at) VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)')
+                ->execute([$orderId, $payment['gateway'], $payment['reference'], $payment['amount'], $payment['currency'], PaymentStatus::PAID, $adminId !== null ? "marked by admin #{$adminId}" : null]);
+            $payment['payment_id'] = (int) $pdo->lastInsertId();
+
+            if ($order['status'] === OrderStatus::AWAITING_PAYMENT) {
+                $this->confirmOrder($orderId, $payment['reference']);
+            }
+
+            PaymentEvents::paid($payment);
+
+            return true;
+        });
+    }
+
+    /**
+     * Takes back a mark made by mistake. The row stays as a trace; the order keeps its status.
+     *
+     * @return bool false when the payment is not a manual one of this order, or is not (entirely) paid any more
+     */
+    public function unmarkPaid(int $orderId, int $paymentId, ?int $adminId): bool
+    {
+        return (bool) TransactionManager::transaction(function () use ($orderId, $paymentId, $adminId): bool {
+            $table = Connection::getQuotedTableName('payments');
+            $pdo = Connection::getInstance();
+            $stmt = $pdo->prepare("SELECT * FROM {$table} WHERE id = ? AND order_id = ? FOR UPDATE");
+            $stmt->execute([$paymentId, $orderId]);
+            $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+
+            if (!$row || $row['gateway'] !== self::MANUAL || $row['status'] !== PaymentStatus::PAID || Money::cents((string) $row['refunded_amount']) > 0) {
+                return false;
+            }
+
+            $pdo->prepare("UPDATE {$table} SET status = ?, paid_at = NULL, message = ? WHERE id = ?")
+                ->execute([PaymentStatus::FAILED, $adminId !== null ? "mark removed by admin #{$adminId}" : null, $paymentId]);
+            PaymentEvents::unpaid([
+                'order_id' => $orderId, 'payment_id' => $paymentId, 'amount' => (string) $row['amount'], 'currency' => (string) $row['currency'],
+                'gateway' => self::MANUAL, 'reference' => (string) $row['reference'],
+            ]);
+
+            return true;
         });
     }
 

@@ -120,6 +120,22 @@ class OrdersController extends BaseController
         $this->json(['ok' => true, 'message' => $this->text('flash_order_payment_refunded')]);
     }
 
+    /** "Mark as paid": the money came outside the shop. */
+    public function markPaid($id)
+    {
+        $ok = $this->make(\App\Payment\PaymentService::class)->markPaid($this->id($id), Auth::id());
+
+        $this->json(['ok' => $ok, 'message' => $this->text($ok ? 'flash_order_marked_paid' : 'error_order_mark_paid')], $ok ? 200 : 422);
+    }
+
+    /** Takes back a mark made by mistake. */
+    public function unmarkPaid($id, $payment)
+    {
+        $ok = $this->make(\App\Payment\PaymentService::class)->unmarkPaid($this->id($id), $this->id($payment), Auth::id());
+
+        $this->json(['ok' => $ok, 'message' => $this->text($ok ? 'flash_order_mark_removed' : 'error_order_mark_undo')], $ok ? 200 : 422);
+    }
+
     /** SKUs for the "add a product" search. */
     public function products()
     {
@@ -192,6 +208,7 @@ class OrdersController extends BaseController
             'statuses' => $order !== null ? $order['choices'] : OrderStatus::ALL,
             'country_options' => $this->make(\App\Services\CountryOptionsService::class)->options($this->make('locale')->getLocale(), [(string) ($values['country'] ?? '')]),
             'payments' => $order !== null ? $this->make(\App\Payment\PaymentService::class)->forOrder($order['id']) : [],
+            'can_mark_paid' => $order !== null && $this->make(\App\Payment\PaymentService::class)->canMarkPaid($order['id']),
             'badges' => $this->badges(),
             'delivery_badges' => array_combine(\App\Delivery\TrackingStatus::ALL, array_map(fn (string $t): string => \App\Delivery\TrackingStatus::badge($t), \App\Delivery\TrackingStatus::ALL)),
             'can_edit' => $order === null || $order['editable'],

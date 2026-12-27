@@ -295,6 +295,7 @@ CREATE TABLE IF NOT EXISTS `currency_switches` (
   `to_code` char(3) NOT NULL,
   `mode` varchar(10) NOT NULL,
   `rate` decimal(24,8) DEFAULT NULL,
+  `report_rate` decimal(24,8) DEFAULT NULL,
   `source_url` varchar(500) DEFAULT NULL,
   `products_updated` int unsigned NOT NULL DEFAULT 0,
   `variants_updated` int unsigned NOT NULL DEFAULT 0,
@@ -319,6 +320,21 @@ CREATE TABLE IF NOT EXISTS `delivery_methods` (
   `updated_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   KEY `delivery_methods_sort_index` (`sort_order`,`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- expenses
+CREATE TABLE IF NOT EXISTS `expenses` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `spent_on` date NOT NULL,
+  `category` varchar(100) NOT NULL,
+  `amount` decimal(12,2) NOT NULL,
+  `currency` char(3) NOT NULL,
+  `comment` varchar(255) DEFAULT NULL,
+  `user_id` bigint unsigned DEFAULT NULL,
+  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `expenses_spent_on_index` (`spent_on`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- home_banners
@@ -377,6 +393,16 @@ CREATE TABLE IF NOT EXISTS `login_events` (
   PRIMARY KEY (`id`),
   KEY `login_events_time_index` (`created_at`),
   KEY `login_events_ip_time_index` (`ip`,`created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- order_item_costs
+CREATE TABLE IF NOT EXISTS `order_item_costs` (
+  `order_item_id` bigint unsigned NOT NULL,
+  `unit_cost` decimal(16,4) NOT NULL,
+  `currency` char(3) NOT NULL,
+  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`order_item_id`),
+  CONSTRAINT `order_item_costs_item_fk` FOREIGN KEY (`order_item_id`) REFERENCES `order_items` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- order_items
@@ -461,6 +487,8 @@ CREATE TABLE IF NOT EXISTS `orders` (
   `prices_include_tax` tinyint(1) NOT NULL DEFAULT 0,
   `comment` text DEFAULT NULL,
   `locale` varchar(10) DEFAULT NULL,
+  `sold_at` timestamp NULL DEFAULT NULL,
+  `returned_at` timestamp NULL DEFAULT NULL,
   `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
@@ -469,6 +497,8 @@ CREATE TABLE IF NOT EXISTS `orders` (
   KEY `orders_created_at_index` (`created_at`),
   KEY `orders_created_status_index` (`created_at`,`status`),
   KEY `orders_customer_email_index` (`customer_email`),
+  KEY `orders_sold_at_index` (`sold_at`),
+  KEY `orders_returned_at_index` (`returned_at`),
   CONSTRAINT `orders_user_id_foreign` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -910,6 +940,8 @@ CREATE TABLE IF NOT EXISTS `stock_movements` (
   `quantity` int NOT NULL,
   `on_hand_after` int NOT NULL,
   `reserved_after` int NOT NULL,
+  `unit_cost` decimal(16,4) DEFAULT NULL,
+  `cost_currency` char(3) DEFAULT NULL,
   `comment` varchar(255) DEFAULT NULL,
   `reference` varchar(64) DEFAULT NULL,
   `user_id` bigint unsigned DEFAULT NULL,
@@ -1005,6 +1037,15 @@ CREATE TABLE IF NOT EXISTS `users` (
   KEY `users_created_at_index` (`created_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- variant_costs
+CREATE TABLE IF NOT EXISTS `variant_costs` (
+  `variant_id` bigint unsigned NOT NULL,
+  `cost` decimal(16,4) NOT NULL,
+  `updated_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`variant_id`),
+  CONSTRAINT `variant_costs_variant_fk` FOREIGN KEY (`variant_id`) REFERENCES `product_variants` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- variant_option_values
 CREATE TABLE IF NOT EXISTS `variant_option_values` (
   `variant_id` bigint unsigned NOT NULL,
@@ -1053,6 +1094,7 @@ INSERT INTO `cron_tasks` (`id`, `code`, `title_key`, `title`, `script`, `params`
 INSERT INTO `cron_tasks` (`id`, `code`, `title_key`, `title`, `script`, `params`, `schedule`, `is_enabled`, `timeout_seconds`, `next_run`, `last_run`, `last_finished_at`, `last_status`, `last_exit_code`, `last_duration_ms`, `last_output`, `running_since`, `run_requested`, `created_at`, `updated_at`) VALUES (4,'cart_prune','cron_task_cart_prune',NULL,'scripts/cron/cart_prune.php',NULL,'30 3 * * *',1,300,UTC_TIMESTAMP(),NULL,NULL,NULL,NULL,NULL,NULL,NULL,0,UTC_TIMESTAMP(),UTC_TIMESTAMP());
 INSERT INTO `cron_tasks` (`id`, `code`, `title_key`, `title`, `script`, `params`, `schedule`, `is_enabled`, `timeout_seconds`, `next_run`, `last_run`, `last_finished_at`, `last_status`, `last_exit_code`, `last_duration_ms`, `last_output`, `running_since`, `run_requested`, `created_at`, `updated_at`) VALUES (5,'orders_cancel_unpaid','cron_task_orders_cancel_unpaid',NULL,'scripts/cron/orders_cancel_unpaid.php',NULL,'*/15 * * * *',1,300,UTC_TIMESTAMP(),NULL,NULL,NULL,NULL,NULL,NULL,NULL,0,UTC_TIMESTAMP(),UTC_TIMESTAMP());
 INSERT INTO `cron_tasks` (`id`, `code`, `title_key`, `title`, `script`, `params`, `schedule`, `is_enabled`, `timeout_seconds`, `next_run`, `last_run`, `last_finished_at`, `last_status`, `last_exit_code`, `last_duration_ms`, `last_output`, `running_since`, `run_requested`, `created_at`, `updated_at`) VALUES (6,'update_check','cron_task_update_check',NULL,'scripts/cron/update_check.php',NULL,CONCAT(FLOOR(RAND() * 60), ' ', 2 + FLOOR(RAND() * 3), ' * * *'),1,120,UTC_TIMESTAMP(),NULL,NULL,NULL,NULL,NULL,NULL,NULL,0,UTC_TIMESTAMP(),UTC_TIMESTAMP());
+INSERT INTO `cron_tasks` (`id`, `code`, `title_key`, `title`, `script`, `params`, `schedule`, `is_enabled`, `timeout_seconds`, `next_run`, `last_run`, `last_finished_at`, `last_status`, `last_exit_code`, `last_duration_ms`, `last_output`, `running_since`, `run_requested`, `created_at`, `updated_at`) VALUES (7,'stock_journal_prune','cron_task_stock_journal_prune',NULL,'scripts/cron/stock_journal_prune.php',NULL,'45 3 * * *',1,900,UTC_TIMESTAMP(),NULL,NULL,NULL,NULL,NULL,NULL,NULL,0,UTC_TIMESTAMP(),UTC_TIMESTAMP());
 INSERT INTO `currencies` (`code`, `name`, `symbol`, `symbol_position`, `symbol_space`, `decimal_separator`, `thousands_separator`, `decimals`, `is_active`, `sort_order`, `created_at`, `updated_at`) VALUES ('USD','US Dollar','$','before',0,'.',',',2,1,0,UTC_TIMESTAMP(),UTC_TIMESTAMP());
 INSERT INTO `stock_locations` (`id`, `code`, `name`, `address`, `is_default`, `is_active`, `priority`, `external_id`, `created_at`, `updated_at`) VALUES (1,'main','',NULL,1,1,0,NULL,UTC_TIMESTAMP(),UTC_TIMESTAMP());
 INSERT INTO `tax_classes` (`id`, `name`, `is_default`, `sort_order`, `created_at`, `updated_at`) VALUES (1,'Standard',1,0,UTC_TIMESTAMP(),UTC_TIMESTAMP());

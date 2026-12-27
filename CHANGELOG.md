@@ -3,6 +3,25 @@
 All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.1.0] - 2026-12-27
+
+### Added
+- Profit report (admin panel, **Profit**): net revenue, cost of goods, gross profit, margin and net profit, comparison with the previous period, chart by day or month, most profitable and loss-making products, CSV export. See `docs/profit.md`.
+- Purchase cost of goods: a weighted average entered when goods are received, in the product form or with the `cost` column of the CSV import. It is fixed in the order when the order is shipped and is never shown to buyers.
+- Operating expenses (**Profit → Expenses**).
+- **Mark as paid** in the order window for cash on delivery and bank transfer, with removal of a wrong mark.
+- Stock movement journal: filter by date and optional cleanup of records older than 12, 24 or 36 months (off by default), with the scheduled task `stock_journal_prune`.
+- For plugins: the events `payment.paid` and `payment.unpaid`, the accounting events `payment` and `payment_cancelled`, and `ProfitReportService::order()` with the figures of one order.
+- Migrations `2026_12_26_000001_create_profit_tables` and `2026_12_27_000001_add_stock_journal_prune_task` (also in `database/schema.sql` and `database/corecommerce.sql`).
+
+### Fixed
+- The text under paginated lists showed a wrong number of pages ("Page 1 of 1s"): a placeholder with a short name replaced the start of a longer one.
+
+### Upgrade notes
+- Run the database migrations after the update.
+- Clear the template cache (**System**) if an old page is still shown.
+- Orders shipped before this version have no purchase cost and are left out of the profit.
+
 ## [1.0.3] - 2026-12-24
 
 ### Added

@@ -2,6 +2,7 @@
 
 namespace App\Admin\Controllers;
 
+use App\Inventory\StockJournalRetention;
 use App\Services\StockLocationService;
 use App\Services\StockService;
 use CoreCommerce\Controllers\BaseController;
@@ -48,13 +49,48 @@ class StockController extends BaseController
     public function movements()
     {
         $sku = trim(mb_substr($this->request()->query->string('sku'), 0, StockService::SKU_MAX));
-        $page = $this->pageNumber();
+        $from = $this->day('from');
+        $to = $this->day('to');
+        $retention = $this->make(StockJournalRetention::class);
 
         $this->view('admin/stock/movements', [
             'user' => Auth::user(),
-            'data' => $this->stock()->movements($page, StockService::PER_PAGE, $sku),
+            'data' => $this->stock()->movements($this->pageNumber(), StockService::PER_PAGE, $sku, $from, $to),
             'sku' => $sku,
+            'from' => $from,
+            'to' => $to,
+            'months' => $retention->months(),
+            'month_options' => StockJournalRetention::OPTIONS,
+            'expired' => $retention->expired(),
         ]);
+    }
+
+    /** How long the journal keeps its records. */
+    public function saveRetention()
+    {
+        $months = $this->request()->post->string('months');
+        $saved = ctype_digit($months) && $this->make(StockJournalRetention::class)->setMonths((int) $months);
+
+        Flash::add($saved ? 'success' : 'error', $saved ? 'flash_stock_retention_saved' : 'error_stock_retention');
+        $this->redirect('/admin/stock/movements');
+    }
+
+    /** Deletes the expired records now, without waiting for the scheduled task. */
+    public function prune()
+    {
+        $this->make(StockJournalRetention::class)->prune();
+
+        Flash::add('success', 'flash_stock_journal_pruned');
+        $this->redirect('/admin/stock/movements');
+    }
+
+    /** A day from the address, or "" when it is not a real date. */
+    private function day(string $name): string
+    {
+        $raw = $this->request()->query->string($name);
+        $date = \DateTimeImmutable::createFromFormat('!Y-m-d', $raw);
+
+        return $date !== false && $date->format('Y-m-d') === $raw ? $raw : '';
     }
 
     /**

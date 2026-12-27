@@ -4,6 +4,7 @@ namespace App\Orders;
 
 use App\Inventory\StockLock;
 use App\Inventory\InventoryProviderInterface;
+use App\Profit\OrderCostRecorder;
 use CoreCommerce\Core\Database\Connection;
 use CoreCommerce\Core\TransactionManager;
 
@@ -13,7 +14,7 @@ use CoreCommerce\Core\TransactionManager;
  */
 class OrderStatusMover
 {
-    public function __construct(private InventoryProviderInterface $inventory)
+    public function __construct(private InventoryProviderInterface $inventory, private OrderCostRecorder $costs = new OrderCostRecorder())
     {
     }
 
@@ -25,6 +26,7 @@ class OrderStatusMover
         [$before, $after] = [OrderStatus::stock($from), OrderStatus::stock($to)];
         $reference = 'order:' . $orderId;
         $comment = 'order #' . $orderId . ' ' . $to;
+        $returnCosts = $before === 'sold' && $after === 'free' ? $this->costs->shippedCosts($orderId) : [];
 
         foreach ($items as $item) {
             if ($before === 'reserved' && $after === 'sold') {
@@ -32,8 +34,21 @@ class OrderStatusMover
             } elseif ($before === 'reserved' && $after === 'free') {
                 $this->inventory->release($item['variant_id'], $item['quantity'], $comment, $actorId, $reference);
             } elseif ($before === 'sold' && $after === 'free') {
+                $cost = $returnCosts[$item['variant_id']] ?? null;
+                $onHand = $cost !== null ? $this->inventory->onHand($item['variant_id']) : 0;
                 $this->inventory->receive($item['variant_id'], $item['quantity'], $comment, $actorId, $reference);
+
+                if ($cost !== null) {
+                    $this->costs->restocked($orderId, $item['variant_id'], $onHand, $item['quantity'], $cost);
+                }
             }
+        }
+
+        // the dates and costs for the profit report
+        if ($before === 'reserved' && $after === 'sold') {
+            $this->costs->shipped($orderId);
+        } elseif ($before === 'sold' && $after === 'free') {
+            $this->costs->returned($orderId);
         }
 
         $pdo->prepare("UPDATE {$orders} SET status = ? WHERE id = ?")->execute([$to, $orderId]);

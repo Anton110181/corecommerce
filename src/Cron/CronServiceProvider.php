@@ -36,6 +36,8 @@ final class CronServiceProvider
             $registry->register(new \App\Cron\Tasks\UpdateCheckTask(fn () => $c->make(\App\Update\UpdateChecker::class)));
             $registry->register(new \App\Cron\Tasks\CancelUnpaidOrdersTask(fn () => $c->make(\App\Payment\AbandonedOrderService::class)));
 
+            $registry->register(new \App\Cron\Tasks\StockJournalPruneTask(fn () => $c->make(\App\Inventory\StockJournalRetention::class)));
+
             return $registry;
         });
     }

@@ -40,6 +40,7 @@ class AdminMenu
             ['settings', '/admin/settings'],
             ['system', '/admin/system'],
             ['analytics', '/admin/analytics'],
+            ['profit', '/admin/profit'],
             ['stock', '/admin/stock'],
             ['reviews', '/admin/reviews'],
             ['migrations', '/admin/migrations'],

@@ -162,15 +162,15 @@
         </div>
     </div>
 
-    {% if not is_new and payments %}
+    {% if not is_new and (payments or can_mark_paid) %}
     <section class="mb-4" aria-labelledby="om-pay-title">
         <h3 id="om-pay-title" class="mb-2 text-sm font-semibold text-slate-900">{{ translator.trans('orders_payments') }}</h3>
         <ul class="space-y-2">
             {% for p in payments %}
             <li class="rounded-md border border-slate-200 p-3 text-sm">
                 <div class="flex flex-wrap items-center justify-between gap-2">
-                    <span class="font-medium text-slate-900 break-words">{{ p.gateway_label ? translator.trans(p.gateway_label) : p.gateway }}</span>
-                    <span class="rounded-full px-2.5 py-0.5 text-xs font-semibold {{ p.status == 'paid' ? 'bg-green-100 text-green-800' : (p.status == 'failed' ? 'bg-red-100 text-red-800' : (p.status == 'refunded' ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-700')) }}">{{ translator.trans('payment_status_' ~ p.status) }}{% if p.status == 'paid' and p.refunded_cents > 0 %} &middot; {{ translator.trans('orders_payment_partially_refunded') }}{% endif %}</span>
+                    <span class="font-medium text-slate-900 break-words">{{ p.gateway == 'manual' ? translator.trans('payment_gateway_manual') : (p.gateway_label ? translator.trans(p.gateway_label) : p.gateway) }}</span>
+                    <span class="rounded-full px-2.5 py-0.5 text-xs font-semibold {{ p.status == 'paid' ? 'bg-green-100 text-green-800' : (p.status == 'failed' ? 'bg-red-100 text-red-800' : (p.status == 'refunded' ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-700')) }}">{{ translator.trans(p.gateway == 'manual' and p.status == 'failed' ? 'orders_payment_mark_removed' : 'payment_status_' ~ p.status) }}{% if p.status == 'paid' and p.refunded_cents > 0 %} &middot; {{ translator.trans('orders_payment_partially_refunded') }}{% endif %}</span>
                 </div>
                 <p class="mt-1 text-slate-600">{{ p.amount }} {{ p.currency }} &middot; <span class="text-xs text-slate-500">{{ locale.formatDateTime(p.paid_at ?: p.created_at) }}</span></p>
                 <p class="mt-0.5 text-xs text-slate-500 break-all">{{ translator.trans('orders_payment_reference') }}: <span class="font-mono">{{ p.reference }}</span>{% if p.external_id %} &middot; {{ translator.trans('orders_payment_external_id') }}: <span class="font-mono">{{ p.external_id }}</span>{% endif %}</p>
@@ -190,10 +190,19 @@
                     <button type="button" data-payment-refund="/admin/orders/{{ order.id }}/payments/{{ p.id }}/refund" data-confirm="{{ translator.trans('orders_payment_refund_confirm', {amount: ':amount ' ~ p.currency}) }}" class="rounded-md border border-red-300 bg-white px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50">{{ translator.trans('orders_payment_refund') }}</button>
                 </div>
                 {% endif %}
+                {% if p.gateway == 'manual' and p.status == 'paid' and p.refunded_cents == 0 %}
+                <button type="button" data-payment-mark="/admin/orders/{{ order.id }}/payments/{{ p.id }}/unmark" data-confirm="{{ translator.trans('orders_payment_mark_undo_confirm') }}" class="mt-2 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">{{ translator.trans('orders_payment_mark_undo') }}</button>
+                {% endif %}
             </li>
             {% endfor %}
         </ul>
+        {% if payments|filter(p => p.gateway != 'manual')|length > 0 %}
         <p class="mt-1 text-xs text-slate-500">{{ translator.trans('orders_payment_refund_note') }}</p>
+        {% endif %}
+        {% if can_mark_paid %}
+        <button type="button" data-payment-mark="/admin/orders/{{ order.id }}/payments/mark" data-confirm="{{ translator.trans('orders_payment_mark_confirm', {amount: locale.formatCurrency(order.total, order.currency)}) }}" class="mt-2 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50">{{ translator.trans('orders_payment_mark_paid') }}</button>
+        <p class="mt-1 text-xs text-slate-500">{{ translator.trans('orders_payment_mark_note') }}</p>
+        {% endif %}
     </section>
     {% endif %}
 

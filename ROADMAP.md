@@ -16,6 +16,10 @@ Catalog with attributes and option variants, checkout driven by a rules engine, 
 
 - **Translations of the catalogue.** Product names and descriptions, categories, brands, attributes, content pages, delivery and payment methods are translatable per language, banners can have pictures per language; storefront, search, CSV import and feeds support it. Every language has its own addresses. See `docs/i18n.md`.
 
+## Released: 1.1.0
+
+- **Profit report.** Purchase cost of goods, gross and net profit, expenses, returns and refunds, CSV export; "Mark as paid" for money taken outside the shop; cleanup of the stock journal. See `docs/profit.md`.
+
 ## Released: 1.0.2
 
 - **Theme `minimal`**, a light storefront theme with configurable colours, fonts and home page.
