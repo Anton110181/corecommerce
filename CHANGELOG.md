@@ -18,8 +18,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - The text under paginated lists showed a wrong number of pages ("Page 1 of 1s"): a placeholder with a short name replaced the start of a longer one.
 
 ### Upgrade notes
-- Run the database migrations after the update.
-- Clear the template cache (**System**) if an old page is still shown.
+- The update button runs the database migrations and clears the caches. A shop updated with git runs `php bin/console migrate`.
 - Orders shipped before this version have no purchase cost and are left out of the profit.
 
 ## [1.0.3] - 2026-12-24
@@ -86,6 +85,7 @@ First public release.
 - `php bin/console key:generate` creates `APP_KEY`.
 - Test runner `php tests/run_all.php` and a GitHub Actions workflow (syntax check, both SQL files, tests on PHP 8.1 and 8.3).
 
+[1.1.0]: https://github.com/coordinatescms-ai/corecommerce/releases/tag/v1.1.0
 [1.0.3]: https://github.com/coordinatescms-ai/corecommerce/releases/tag/v1.0.3
 [1.0.2]: https://github.com/coordinatescms-ai/corecommerce/releases/tag/v1.0.2
 [1.0.1]: https://github.com/coordinatescms-ai/corecommerce/releases/tag/v1.0.1
