@@ -97,7 +97,11 @@ final class ShopServices
         $container->singleton(SettingsService::class, static fn () => new SettingsService());
         $container->singleton(
             ThemeCatalog::class,
-            static fn (Container $c) => new ThemeCatalog(THEMES_PATH, $c->make(SettingsService::class))
+            static fn (Container $c) => new ThemeCatalog(
+                THEMES_PATH,
+                $c->make(SettingsService::class),
+                (string) ($app->getConfig('theme.default') ?? 'default')
+            )
         );
         $container->singleton(
             ThemeInstaller::class,

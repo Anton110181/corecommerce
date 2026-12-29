@@ -9,7 +9,11 @@ final class ThemeCatalog
 {
     public const SLUG_PATTERN = '/^[a-z0-9][a-z0-9-]{1,48}$/';
 
-    public function __construct(private string $themesDir, private SettingsService $settings)
+    public function __construct(
+        private string $themesDir,
+        private SettingsService $settings,
+        private string $fallbackSlug = 'default'
+    )
     {
     }
 
@@ -219,11 +223,18 @@ final class ThemeCatalog
         return $values;
     }
 
+    /** The theme chosen in the admin panel wins; until then the configured one (theme.default) is used. */
     public function activeSlug(): string
     {
-        $stored = $this->settings->get('theme.active', 'default');
+        $stored = $this->settings->get('theme.active', '');
 
-        return is_string($stored) && $this->find($stored) !== null ? $stored : 'default';
+        foreach ([$stored, $this->fallbackSlug] as $slug) {
+            if (is_string($slug) && $this->find($slug) !== null) {
+                return $slug;
+            }
+        }
+
+        return 'default';
     }
 
     public function activate(string $slug): bool

@@ -111,7 +111,7 @@ $config = [
         'cache' => ($_ENV['VIEW_CACHE'] ?? 'true') === 'true',
     ],
     'theme' => [
-        'default' => $_ENV['THEME_DEFAULT'] ?? 'default',
+        'default' => $_ENV['THEME_DEFAULT'] ?? 'minimal',
     ],
     'i18n' => [
         'locales' => [
